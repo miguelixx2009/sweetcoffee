@@ -1,5 +1,5 @@
-import React, { useState } from 'react';
-import { StyleSheet, Text, View, TouchableOpacity, Button, Image, ImageBackground, Alert } from 'react-native';
+import React, { useEffect, useState } from 'react';
+import { StyleSheet, Text, View, TouchableOpacity, Image, ImageBackground, Alert } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { createAudioPlayer, preload, useAudioPlayer } from 'expo-audio';
 
@@ -98,15 +98,36 @@ function tocarSom(arquivoSom) {
 
 const NIVEL_MAXIMO_DOCE = 7;
 const META_DOCES_RESTANTES = 3;
+const NIVEL_MAXIMO_JOGO = 5;
+
+const criarTabuleiroInicial = () => {
+  const novoTabuleiro = Array(25).fill(null);
+
+  for (let index = 0; index < novoTabuleiro.length; index += 1) {
+    novoTabuleiro[index] = { level: Math.random() > 0.5 ? 1 : 2 };
+  }
+
+  return novoTabuleiro;
+};
 
 export default function HomeScreen() {
-  const [board, setBoard] = useState(Array(25).fill(null));
+  const [board, setBoard] = useState(criarTabuleiroInicial);
   const [selectedIndex, setSelectedIndex] = useState(null);
   const [pontos, setPontos] = useState(0);
   const [nivelJogo, setNivelJogo] = useState(1);
-  const [jogoIniciado, setJogoIniciado] = useState(false);
+  const [jogoIniciado, setJogoIniciado] = useState(true);
+  const [jogoCompleto, setJogoCompleto] = useState(false);
   const playerFundo = useAudioPlayer(SONS.fundo);
   const playerVitoria = useAudioPlayer(SONS.vitoria);
+
+  useEffect(() => {
+    playerFundo.loop = true;
+    playerFundo.play();
+
+    return () => {
+      playerFundo.pause();
+    };
+  }, [playerFundo]);
 
   // Seleciona o fundo dinamicamente com base no nível atual
   const fundoAtual = FUNDOS_POR_NIVEL[(nivelJogo - 1) % FUNDOS_POR_NIVEL.length];
@@ -132,6 +153,15 @@ export default function HomeScreen() {
     const docesRestantes = tabuleiroAtualizado.filter((cell) => cell !== null).length;
 
     if (docesRestantes <= META_DOCES_RESTANTES) {
+      if (nivelJogo === NIVEL_MAXIMO_JOGO) {
+        playerVitoria.seekTo(0).catch((error) => {
+          console.error('Erro ao reiniciar som de vitória:', error);
+        });
+        playerVitoria.play();
+        setJogoCompleto(true);
+        return;
+      }
+
       const proximoNivelJogo = nivelJogo + 1;
 
       playerVitoria.seekTo(0).catch((error) => {
@@ -179,7 +209,44 @@ export default function HomeScreen() {
     setJogoIniciado(true);
   };
 
-  const iniciarOuReiniciarFase = () => {
+  const avancarNivel = () => {
+    const docesRestantes = board.filter((cell) => cell !== null).length;
+
+    if (!jogoIniciado) {
+      Alert.alert('Jogo não iniciado', 'Inicie o jogo antes de avançar de nível.');
+      return;
+    }
+
+    if (docesRestantes > META_DOCES_RESTANTES) {
+      Alert.alert(
+        'Meta não alcançada',
+        `Faltam doces: preciso deixar apenas ${META_DOCES_RESTANTES} ou menos para avançar.`
+      );
+      return;
+    }
+
+    if (nivelJogo === NIVEL_MAXIMO_JOGO) {
+      playerVitoria.seekTo(0).catch((error) => {
+        console.error('Erro ao reiniciar som de vitória:', error);
+      });
+      playerVitoria.play();
+      setJogoCompleto(true);
+      return;
+    }
+
+    const proximoNivelJogo = nivelJogo + 1;
+    setNivelJogo(proximoNivelJogo);
+    montarTabuleiroParaNivel(proximoNivelJogo);
+  };
+
+  const reiniciarJogo = () => {
+    setPontos(0);
+    setJogoCompleto(false);
+    setNivelJogo(1);
+    montarTabuleiroParaNivel(1);
+  };
+
+  const reiniciarDoces = () => {
     montarTabuleiroParaNivel(nivelJogo);
   };
 
@@ -261,11 +328,23 @@ export default function HomeScreen() {
         </View>
 
         <View style={styles.header}>
-          <Button
-            title={jogoIniciado ? 'Próximo Nível' : 'Iniciar Jogo'}
-            onPress={iniciarOuReiniciarFase}
-            color="#d81b60"
-          />         
+          <View style={styles.botoesAcao}>
+            <TouchableOpacity
+              style={styles.botaoAcao}
+              onPress={avancarNivel}
+              activeOpacity={0.7}
+            >
+              <Text style={styles.botaoTexto}>Próximo Nível</Text>
+            </TouchableOpacity>
+
+            <TouchableOpacity
+              style={styles.botaoAcao}
+              onPress={reiniciarDoces}
+              activeOpacity={0.7}
+            >
+              <Text style={styles.botaoTexto}>Reiniciar</Text>
+            </TouchableOpacity>
+          </View>
           {jogoIniciado && (
             <View style={styles.metaBadge}>
               <Text style={styles.metaText}>
@@ -299,7 +378,24 @@ export default function HomeScreen() {
             );
           })}
         </View>
+
       </SafeAreaView>
+      {jogoCompleto && (
+        <View style={styles.parabensOverlay}>
+          <Image
+            source={require('../assets/parabens.jpg')}
+            style={styles.parabensImagem}
+            resizeMode="cover"
+          />
+          <TouchableOpacity
+            style={styles.botaoReiniciarParabens}
+            onPress={reiniciarJogo}
+            activeOpacity={0.7}
+          >
+            <Text style={[styles.botaoTexto, styles.botaoReiniciarParabensTexto]}>Reiniciar</Text>
+          </TouchableOpacity>
+        </View>
+      )}
     </ImageBackground>
   );
 }
@@ -313,12 +409,53 @@ const styles = StyleSheet.create({
   container: {
     flex: 1,
     alignItems: 'center',
+    
     justifyContent: 'center',
   },
   header: {
     marginBottom: 16,
     alignItems: 'center',
     gap: 8,
+  },
+  botoesAcao: {
+    flexDirection: 'row',
+    gap: 10,
+  },
+  botaoAcao: {
+    backgroundColor: '#d81b60',
+    paddingHorizontal: 16,
+    paddingVertical: 10,
+    borderRadius: 10,
+  },
+  botaoTexto: {
+    color: '#ffffff',
+    fontSize: 16,
+    fontWeight: 'bold',
+  },
+  parabensOverlay: {
+    position: 'absolute',
+    top: 0,
+    right: 0,
+    bottom: 0,
+    left: 0,
+  },
+  parabensImagem: {
+    width: '100%',
+    height: '100%',
+  },
+  botaoReiniciarParabens: {
+    position: 'absolute',
+    bottom: '17%',
+    alignSelf: 'center',
+    width: 190,
+    alignItems: 'center',
+    backgroundColor: '#d81b60',
+    paddingHorizontal: 28,
+    paddingVertical: 16,
+    borderRadius: 14,
+  },
+  botaoReiniciarParabensTexto: {
+    fontSize: 20,
   },
   metaBadge: {
     backgroundColor: 'rgba(255, 255, 255, 0.85)',
